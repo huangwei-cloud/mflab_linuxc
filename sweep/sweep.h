@@ -1,6 +1,10 @@
 #ifndef _SWEEP_H_
 #define _SWEEP_H_
 
+#include <stdatomic.h>
+
+extern atomic_bool g_sweep_daq_pending;
+
 typedef struct {
     double start;
     double stop;

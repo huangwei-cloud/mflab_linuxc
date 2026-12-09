@@ -11,6 +11,7 @@
 
 ScanState  g_scan;
 ScanConfig g_cfg;
+atomic_bool g_sweep_daq_pending = 0;
 
 #define SWEEP_PARAM_OSC_FREQ    0
 #define SWEEP_PARAM_OSC_AMP     1
@@ -20,7 +21,8 @@ ScanConfig g_cfg;
 static uint32_t sweep_get_settle_delay_us(void)
 {
 	ParamValue pv;
-	if(get_param_by_name(PARAM_CURRENT, "sweep_interval", 0, &pv) != 0 ||
+	const int ret = get_param_by_name(PARAM_CURRENT, "sweep_interval", 0, &pv);
+	if(ret != 0 ||
 	   !(pv.value.d >= 0.001 && pv.value.d <= 3600.0)) {
 		return 1000;
 	}
@@ -199,7 +201,7 @@ void output_value(double value)
 	}
 }
 
-int scan_step_once(void)
+static int scan_step_once(void)
 {
     ParamValue daq_signal_state;
 
@@ -234,6 +236,7 @@ int scan_step_once(void)
     // 下面是原来的 DAQ SINGLE 采集逻辑
     daq_signal_state.type = PARAM_INT32;
     daq_signal_state.value.i32 = 1;
+    atomic_store(&g_sweep_daq_pending, 1);
     set_param_by_name(PARAM_CURRENT, "daq_signal", 0, daq_signal_state);
 
 	usleep(SWEEP_DAQ_ARM_DELAY_US);
@@ -247,7 +250,7 @@ int scan_step_once(void)
 		usleep(1000);
     }
 
-    //printf("xxxxxxxxxxxxxxxxxxxxxxx:%.3f\r\n", setpoint);
+    atomic_store(&g_sweep_daq_pending, 0);
 
     // 递增 index，下一次 step_once 就会走到下一个点
     g_scan.index++;

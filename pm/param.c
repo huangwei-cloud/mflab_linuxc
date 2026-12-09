@@ -1101,7 +1101,7 @@ static int sync_pid_r_setpoint(int ch, int first_run)
 	P_LOG_DEBUG("[PID_SETPOINT] enter: ch=%d, first_run=%d, source=0x%02x, target=%.12g, target_type=%d",
 		ch, first_run, (unsigned)source, value, (int)pv.type);
 
-	if(source == PID_SOURCE_DEMOD1_R) {
+	if(source >= PID_SOURCE_DEMOD1_X && source <= PID_SOURCE_DEMOD1_R) {
 		/* Target (V) -> DEMOD1 input -> input range; reverse the Scope R formula. */
 		get_param_by_name(PARAM_CURRENT, "demo_source_ch1", 1, &pv);
 		demo_source = (int)pv.value.d; /* 0=IN1, 1=IN2. */

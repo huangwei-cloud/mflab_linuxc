@@ -26,12 +26,12 @@
 #define DMA_PACK_SIZE_SCOPE (16384 * 4)
 #define SCOPE_FRAME_BYTE_MAX (16384 * 4)
 #define DATATASK_DMA_POLL_TIMEOUT_MS 20
-#define SCOPE_AUTO_MARGIN_MS 50  /* 半帧预存完成后，再留 50 ms 等待正常触发。 */
+#define SCOPE_AUTO_MARGIN_MS 100  /* 半帧预存完成后，再留 100 ms 等待正常触发。 */
 
 
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
-#define DATATASK_DEBUG
+//#define DATATASK_DEBUG
 
 #ifdef DATATASK_DEBUG
 //#define datatask_printf(fmt, ...) printf(fmt "\n", ##__VA_ARGS__)
@@ -40,7 +40,6 @@
 #define datatask_printf(fmt, ...) ((void)0)
 #endif
 
-extern ScanState  g_scan;
 extern int g_device_model;
 int g_running = 0;
 
@@ -522,7 +521,13 @@ void trig_source_signal_reset()
  *
  * DAQ data format is unchanged and still uses the original channel/block layout.
  */
-int demux_one_frame(void *rxbuff, int total_bytes, int *ch_list, int num_channels, int ch_type)
+typedef struct {
+	double sum;
+	unsigned samples;
+} SweepDaqAverage;
+
+static int demux_frame(void *rxbuff, int total_bytes, int *ch_list, int num_channels,
+                       int ch_type, SweepDaqAverage *sweep)
 {
 	int set_bytes,dst, s;
 	DataCh data_ch;
@@ -560,20 +565,14 @@ int demux_one_frame(void *rxbuff, int total_bytes, int *ch_list, int num_channel
 					daq_buf[dst++] = load_double_swap32(blk + b * DAQ_BYTES_PER_SAMPLE, ch_list[ch]);
 				}
 			}
-			//save the final average for VISA demod-data query
 			average = mean_double_array(daq_buf, dst);
 			data_ch = daq_source_to_data_ch(ch_list[ch]);
-			save_demo_data(pavgdemodata, data_ch, average);
-
-			//printhex(daq_buf, total_bytes/num_channels, 24);
-
-			//printf("IN QUENUE CH: %d Size:%d\r\n", ch_list[ch], samples_per_ch * DAQ_BYTES_PER_SAMPLE);
-
-			// write all samples of this channel at once
-			if( (g_scan.initialized == 1) && (g_scan.finished == 0) ) { //scan initialized and not finished
-				frame_buffer_write(frb+data_ch, data_ch, (uint8_t *)&average, 8);//write average value to the scan channel
-			}else {
-				frame_buffer_write(frb+data_ch, data_ch, (uint8_t *)daq_buf, samples_per_ch * DAQ_BYTES_PER_SAMPLE);//write frame data to the corresponding channel
+			if (sweep) {
+				sweep[data_ch].sum += average * dst;
+				sweep[data_ch].samples += dst;
+			} else {
+				save_demo_data(pavgdemodata, data_ch, average);
+				frame_buffer_write(frb+data_ch, data_ch, (uint8_t *)daq_buf, samples_per_ch * DAQ_BYTES_PER_SAMPLE);
 			}
 		}
 	}else if(ch_type == CH_SCOPE) {
@@ -612,6 +611,11 @@ int demux_one_frame(void *rxbuff, int total_bytes, int *ch_list, int num_channel
 	}
 
 	return 0;
+}
+
+int demux_one_frame(void *rxbuff, int total_bytes, int *ch_list, int num_channels, int ch_type)
+{
+	return demux_frame(rxbuff, total_bytes, ch_list, num_channels, ch_type, NULL);
 }
 
 /*****************************************************************************
@@ -829,7 +833,7 @@ void read_from_dma_to_ringbuff(uint32_t size, int32_t ch_type)
     Changes  : Initial version
 
 *****************************************************************************/
-void read_bd_from_dma_to_ringbuff(uint32_t size, int32_t ch_type)
+void read_bd_from_dma_to_ringbuff(uint32_t size, int32_t ch_type, int sweep_capture)
 {
 	int i, rtn, chcnt,packs_int,packs_remain;
 	int total_bytes,dmapack_size;
@@ -839,6 +843,8 @@ void read_bd_from_dma_to_ringbuff(uint32_t size, int32_t ch_type)
 	int channel_list_l[SOURCE_MAX], channel_list_h[SOURCE_MAX];
 	dma_context_t *ctx = NULL;
 	FrameRingBuffer *frb = NULL;
+	SweepDaqAverage averages[CH_MAX] = {0};
+	SweepDaqAverage *sweep = sweep_capture ? averages : NULL;
 
 	get_dma_context(&ctx);
 	get_rb_multiple_instance(&frb);
@@ -894,15 +900,25 @@ void read_bd_from_dma_to_ringbuff(uint32_t size, int32_t ch_type)
 				reg_write_by_name("ch1_dma_up_en", 1);
 				reg_write_by_name("ch1_dma_up_data_clr", 0);
 				reg_write_by_name("ch1_dma_rd_length", (dmapack_size / 16) );
-				axidma_oneway_transfer(ctx->dev, ctx->channel[0].rx_channel, ctx->channel[0].rxbuff, dmapack_size, true);
-				demux_one_frame(ctx->channel[0].rxbuff, dmapack_size, channel_list_l, source_lowcnt, CH_DAQ);
+				rtn = axidma_oneway_transfer(ctx->dev, ctx->channel[0].rx_channel, ctx->channel[0].rxbuff, dmapack_size, true);
+				if (sweep && rtn != 0) {
+					P_LOG_ERROR("[SWEEP DAQ] DMA read failed: %d", rtn);
+					return;
+				}
+				if (demux_frame(ctx->channel[0].rxbuff, dmapack_size, channel_list_l, source_lowcnt, CH_DAQ, sweep) && sweep)
+					return;
 			}
 			if(packs_remain > 0) {
 				reg_write_by_name("ch1_dma_up_en", 1);
 				reg_write_by_name("ch1_dma_up_data_clr", 0);
 				reg_write_by_name("ch1_dma_rd_length", (packs_remain / 16) );
-				axidma_oneway_transfer(ctx->dev, ctx->channel[0].rx_channel, ctx->channel[0].rxbuff, packs_remain, true);
-				demux_one_frame(ctx->channel[0].rxbuff, packs_remain, channel_list_l, source_lowcnt, CH_DAQ);
+				rtn = axidma_oneway_transfer(ctx->dev, ctx->channel[0].rx_channel, ctx->channel[0].rxbuff, packs_remain, true);
+				if (sweep && rtn != 0) {
+					P_LOG_ERROR("[SWEEP DAQ] DMA tail read failed: %d", rtn);
+					return;
+				}
+				if (demux_frame(ctx->channel[0].rxbuff, packs_remain, channel_list_l, source_lowcnt, CH_DAQ, sweep) && sweep)
+					return;
 			}
 		}
 
@@ -914,9 +930,24 @@ void read_bd_from_dma_to_ringbuff(uint32_t size, int32_t ch_type)
 				printf("dma read failed\r\n");
 			}
 
-			demux_one_frame(ctx->channel[1].rxbuff, total_bytes, channel_list_h, source_highcnt, CH_DAQ);
+			if (sweep && rtn != 0)
+				return;
+			if (demux_frame(ctx->channel[1].rxbuff, total_bytes, channel_list_h, source_highcnt, CH_DAQ, sweep) && sweep)
+				return;
 		}
 
+		/* Publish one average per channel only after the complete sweep capture. */
+		if (sweep) {
+			DemoDaqData *data = NULL;
+			get_demo_adata_instance(&data);
+			for (int ch = 0; ch < CH_MAX; ++ch) {
+				if (!sweep[ch].samples)
+					continue;
+				const double average = sweep[ch].sum / sweep[ch].samples;
+				save_demo_data(data, (DataCh)ch, average);
+				frame_buffer_write(frb + ch, (DataCh)ch, (const uint8_t *)&average, sizeof(average));
+			}
+		}
 	}else if(ch_type == CH_SCOPE) {
 		if(source_lowcnt != 0) { /*CH1*/
 			datatask_printf("read low source: %d\r\n", source_lowcnt);
@@ -1413,6 +1444,7 @@ static void datatask_prepare_scope_next_frame(int lowsrc_cnt, int highsrc_cnt)
 
 static int datatask_handle_daq_signal(dma_status_wait_t *wait_ctx)
 {
+	const int sweep_capture = atomic_load(&g_sweep_daq_pending);
 	ParamValue setpv, data;
 	int channel_list[SOURCE_MAX];
 	int chcnt, lowsrc_cnt, highsrc_cnt;
@@ -1443,7 +1475,7 @@ static int datatask_handle_daq_signal(dma_status_wait_t *wait_ctx)
 		set_param_by_name(PARAM_CURRENT,"daq_signal", 0, setpv);
 		return 1;
 	}
-	read_bd_from_dma_to_ringbuff((data.value.i32 * 8), CH_DAQ);
+	read_bd_from_dma_to_ringbuff((data.value.i32 * 8), CH_DAQ, sweep_capture);
 	datatask_clear_capture_paths();
 	set_param_by_name(PARAM_CURRENT,"daq_signal", 0, setpv);
 	return 0;
@@ -1477,7 +1509,7 @@ static int datatask_handle_daq_run(dma_status_wait_t *wait_ctx, int *start_work_
         datatask_printf("DAQ run aborted by host stop\r\n");
         return 1;
     }
-    read_bd_from_dma_to_ringbuff((data.value.i32 * 8), CH_DAQ);
+    read_bd_from_dma_to_ringbuff((data.value.i32 * 8), CH_DAQ, 0);
     return 0;
 }
 
