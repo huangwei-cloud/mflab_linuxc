@@ -18,6 +18,7 @@
 #define  AWG1_CONFIG_BASE       0x2700
 #define  AWG2_CONFIG_BASE       0x2800
 #define BOXCAR_CONFIG_BASE       0x2900
+#define OPERATION_CONFIG_BASE    0x2A00
 
 #define REG_CNT_MAX             1000
 
@@ -149,7 +150,8 @@ void init_reg()
     reg_table[i++] = REG(17, pid1_upper_limit_l               , PID_CONFIG_BASE + 0x0011, "NULL", "NULL");
     reg_table[i++] = REG(18, pid1_upper_limit_h               , PID_CONFIG_BASE + 0x0012, "NULL", "NULL");
     reg_table[i++] = REG(19, pid1_invert                      , PID_CONFIG_BASE + 0x0013, "NULL", "NULL");
-    reg_table[i++] = REG(20, pid1_bigwidth_write_en           , PID_CONFIG_BASE + 0x0014, "NULL", "NULL");
+    reg_table[i++] = REG(20, pid1_aux_osc_en                  , PID_CONFIG_BASE + 0x0014, "Mix PID output with OSC7", "NULL");
+    reg_table[i++] = REG(21, pid1_bigwidth_write_en           , PID_CONFIG_BASE + 0x0015, "Pulse 1 then 0 after writing all words", "NULL");
 
     /* PID2 config */
     reg_table[i++] = REG(0 , pid2_enable                      , PID_CONFIG_BASE + 0x0100, "NULL", "NULL");
@@ -172,7 +174,8 @@ void init_reg()
     reg_table[i++] = REG(17, pid2_upper_limit_l               , PID_CONFIG_BASE + 0x0111, "NULL", "NULL");
     reg_table[i++] = REG(18, pid2_upper_limit_h               , PID_CONFIG_BASE + 0x0112, "NULL", "NULL");
     reg_table[i++] = REG(19, pid2_invert                      , PID_CONFIG_BASE + 0x0113, "NULL", "NULL");
-    reg_table[i++] = REG(20, pid2_bigwidth_write_en           , PID_CONFIG_BASE + 0x0114, "NULL", "NULL");
+    reg_table[i++] = REG(20, pid2_aux_osc_en                  , PID_CONFIG_BASE + 0x0114, "Mix PID output with OSC7", "NULL");
+    reg_table[i++] = REG(21, pid2_bigwidth_write_en           , PID_CONFIG_BASE + 0x0115, "Pulse 1 then 0 after writing all words", "NULL");
 
     /* PID3 config */
     reg_table[i++] = REG(0 , pid3_enable                      , PID_CONFIG_BASE + 0x0200, "NULL", "NULL");
@@ -195,7 +198,8 @@ void init_reg()
     reg_table[i++] = REG(17, pid3_upper_limit_l               , PID_CONFIG_BASE + 0x0211, "NULL", "NULL");
     reg_table[i++] = REG(18, pid3_upper_limit_h               , PID_CONFIG_BASE + 0x0212, "NULL", "NULL");
     reg_table[i++] = REG(19, pid3_invert                      , PID_CONFIG_BASE + 0x0213, "NULL", "NULL");
-    reg_table[i++] = REG(20, pid3_bigwidth_write_en           , PID_CONFIG_BASE + 0x0214, "NULL", "NULL");
+    reg_table[i++] = REG(20, pid3_aux_osc_en                  , PID_CONFIG_BASE + 0x0214, "Mix PID output with OSC7", "NULL");
+    reg_table[i++] = REG(21, pid3_bigwidth_write_en           , PID_CONFIG_BASE + 0x0215, "Pulse 1 then 0 after writing all words", "NULL");
 
     /* PID4 config */
     reg_table[i++] = REG(0 , pid4_enable                      , PID_CONFIG_BASE + 0x0300, "NULL", "NULL");
@@ -218,7 +222,8 @@ void init_reg()
     reg_table[i++] = REG(17, pid4_upper_limit_l               , PID_CONFIG_BASE + 0x0311, "NULL", "NULL");
     reg_table[i++] = REG(18, pid4_upper_limit_h               , PID_CONFIG_BASE + 0x0312, "NULL", "NULL");
     reg_table[i++] = REG(19, pid4_invert                      , PID_CONFIG_BASE + 0x0313, "NULL", "NULL");
-    reg_table[i++] = REG(20, pid4_bigwidth_write_en           , PID_CONFIG_BASE + 0x0314, "NULL", "NULL");
+    reg_table[i++] = REG(20, pid4_aux_osc_en                  , PID_CONFIG_BASE + 0x0314, "Mix PID output with OSC7", "NULL");
+    reg_table[i++] = REG(21, pid4_bigwidth_write_en           , PID_CONFIG_BASE + 0x0315, "Pulse 1 then 0 after writing all words", "NULL");
 
     /* OSC0 config: base = 0x2200 + 0x20 * 0 */
     reg_table[i++] = REG(0 , oscillators1_en                  , OSC_CONFIG_BASE + 0x0000, "NULL", "NULL");
@@ -540,6 +545,14 @@ void init_reg()
     reg_table[i++] = REG(21, boxcar_sample_aver_ratio         , BOXCAR_CONFIG_BASE + 0x0015, "NULL", "NULL");
     reg_table[i++] = REG(22, boxcar_sample_aver_num           , BOXCAR_CONFIG_BASE + 0x0016, "NULL", "NULL");
     reg_table[i++] = REG(23, pwa_bigwidth_write_en            , BOXCAR_CONFIG_BASE + 0x0017, "Pulse 1 then 0 after writing all words", "NULL");
+
+    /* Operation: OUT1 = a * IN1 + b * ref, OUT2 = c * IN1 + d * ref. */
+    reg_table[i++] = REG(0 , operation_matrix_ref_sel         , OPERATION_CONFIG_BASE + 0x0000, "Reference", "0: internal DC, 1: IN2");
+    reg_table[i++] = REG(1 , operation_matrix_dc_in           , OPERATION_CONFIG_BASE + 0x0001, "Internal DC input", "NULL");
+    reg_table[i++] = REG(2 , operation_matrix_a               , OPERATION_CONFIG_BASE + 0x0002, "NULL", "NULL");
+    reg_table[i++] = REG(3 , operation_matrix_b               , OPERATION_CONFIG_BASE + 0x0003, "NULL", "NULL");
+    reg_table[i++] = REG(4 , operation_matrix_c               , OPERATION_CONFIG_BASE + 0x0004, "NULL", "NULL");
+    reg_table[i++] = REG(5 , operation_matrix_d               , OPERATION_CONFIG_BASE + 0x0005, "NULL", "NULL");
 
     reg_table_size = (unsigned int)i;
 }

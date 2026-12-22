@@ -1118,20 +1118,9 @@ static int sync_pid_r_setpoint(int ch, int first_run)
 			return 0; /* Constant input conversion is reserved. */
 		}
 		setpoint = (int64_t)(value / range * ((1ULL << 63) - 1));
-	}else if(source >= PID_SOURCE_AUXIN1 && source <= PID_SOURCE_AUXIN4) {
-		P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: AUXIN source=0x%02x conversion is reserved", ch, (unsigned)source);
-		return 0; /* TODO: AUXIN1..4 conversion. */
-	}else if(source >= PID_SOURCE_AUXOUT1 && source <= PID_SOURCE_AUXOUT4) {
-		P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: AUXOUT source=0x%02x conversion is reserved", ch, (unsigned)source);
-		return 0; /* TODO: AUXOUT1..4 conversion. */
-	}else if(source >= PID_SOURCE_DEMOD1_X && source <= PID_SOURCE_DEMOD6_THETA) {
-		P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: DEMOD source=0x%02x conversion is reserved", ch, (unsigned)source);
-		return 0; /* TODO: remaining DEMOD1..6 X/Y/R/theta conversions. */
-	}else if(source >= PID_SOURCE_PID_OUT1 && source <= PID_SOURCE_PID_OUT4) {
-		P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: PID output source=0x%02x conversion is reserved", ch, (unsigned)source);
-		return 0; /* TODO: PID output conversion. */
 	}else {
-		P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: unknown source=0x%02x", ch, (unsigned)source);
+		/* Phase, PID and matrix outputs have no setpoint conversion yet. */
+		P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: unsupported source=0x%02x", ch, (unsigned)source);
 		return 0;
 	}
 

@@ -3635,6 +3635,89 @@ static scpi_result_t zwdx_set_pid_invert(scpi_t *context)
 	return SCPI_RES_OK;
 }
 
+static scpi_result_t zwdx_set_pid_aux_osc_en(scpi_t *context)
+{
+	int32_t channel;
+	double value;
+	char reg_name[64], param_name[64];
+
+	if (!SCPI_ParamInt32(context, &channel, TRUE) ||
+		!SCPI_ParamDouble(context, &value, TRUE)) {
+		return SCPI_RES_ERR;
+	}
+	if (channel < CH1 || channel > CH4 || (value != 0 && value != 1)) {
+		SCPI_ErrorPush(context, SCPI_ERROR_ILLEGAL_PARAMETER_VALUE);
+		return SCPI_RES_ERR;
+	}
+
+	sprintf(reg_name, "pid%d_aux_osc_en", channel);
+	reg_write_by_name(reg_name, (uint32_t)value);
+	sprintf(param_name, "pid_aux_osc_en_ch%d", channel);
+	set_param_by_name(PARAM_CURRENT, param_name, 1, (ParamValue){.type = PARAM_DOUBLE, .value.d = value});
+	return SCPI_RES_OK;
+}
+
+static scpi_result_t zwdx_set_operation_matrix_ref_sel(scpi_t *context)
+{
+	double value;
+
+	if (!SCPI_ParamDouble(context, &value, TRUE)) {
+		return SCPI_RES_ERR;
+	}
+	if (value != 0 && value != 1) {
+		SCPI_ErrorPush(context, SCPI_ERROR_ILLEGAL_PARAMETER_VALUE);
+		return SCPI_RES_ERR;
+	}
+
+	/* 0: internal DC, 1: IN2. */
+	reg_write_by_name("operation_matrix_ref_sel", (uint32_t)value);
+	set_param_by_name(PARAM_CURRENT, "operation_matrix_ref_sel", 0, (ParamValue){.type = PARAM_DOUBLE, .value.d = value});
+	return SCPI_RES_OK;
+}
+
+static scpi_result_t zwdx_set_operation_matrix_dc_in(scpi_t *context)
+{
+	double voltage;
+
+	if (!SCPI_ParamDouble(context, &voltage, TRUE)) {
+		return SCPI_RES_ERR;
+	}
+	if (!isfinite(voltage)) {
+		SCPI_ErrorPush(context, SCPI_ERROR_ILLEGAL_PARAMETER_VALUE);
+		return SCPI_RES_ERR;
+	}
+
+	/* TODO: Convert volts to a 16-bit FPGA code before writing operation_matrix_dc_in. */
+	set_param_by_name(PARAM_CURRENT, "operation_matrix_dc_in", 0, (ParamValue){.type = PARAM_DOUBLE, .value.d = voltage});
+	return SCPI_RES_OK;
+}
+
+static scpi_result_t zwdx_set_operation_matrix_coeff(scpi_t *context)
+{
+	static const char *const names[] = {
+		"operation_matrix_a", "operation_matrix_b", "operation_matrix_c", "operation_matrix_d",
+	};
+	double values[4];
+	int i;
+
+	for (i = 0; i < 4; ++i) {
+		if (!SCPI_ParamDouble(context, &values[i], TRUE)) {
+			return SCPI_RES_ERR;
+		}
+		/* Accept either a signed value or the equivalent raw 16-bit code. */
+		if (!(values[i] >= INT16_MIN && values[i] <= UINT16_MAX) || values[i] != (int32_t)values[i]) {
+			SCPI_ErrorPush(context, SCPI_ERROR_ILLEGAL_PARAMETER_VALUE);
+			return SCPI_RES_ERR;
+		}
+	}
+
+	for (i = 0; i < 4; ++i) {
+		reg_write_by_name(names[i], (uint16_t)(int32_t)values[i]);
+		set_param_by_name(PARAM_CURRENT, "operation_matrix_coeff", i, (ParamValue){.type = PARAM_DOUBLE, .value.d = values[i]});
+	}
+	return SCPI_RES_OK;
+}
+
 static scpi_result_t zwdx_set_sweep_param(scpi_t *context)
 {
 	double type, target;
@@ -5374,6 +5457,11 @@ void init_scpi_commands(void)
 	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:PID:SOURCE", .callback = zwdx_set_pid_source,};
 	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:PID:ENABLE", .callback = zwdx_set_pid_enable,};
 	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:PID:INVERT", .callback = zwdx_set_pid_invert,};
+	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:PID:AUXOSC:ENABLE", .callback = zwdx_set_pid_aux_osc_en,};
+	/* Operation matrix */
+	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:OPERATION:MATRIX:REF:SEL", .callback = zwdx_set_operation_matrix_ref_sel,};
+	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:OPERATION:MATRIX:DC:IN", .callback = zwdx_set_operation_matrix_dc_in,};
+	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:OPERATION:MATRIX:COEFF", .callback = zwdx_set_operation_matrix_coeff,};
 	/*SWEEP*/
 	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:SWEEP:INTERVAL", .callback = zwdx_set_sweep_interval,};
 	scpi_commands[i++] = (scpi_command_t){.pattern = ":ZWLia:SWEEP:PARAM",  			.callback = zwdx_set_sweep_param,};
