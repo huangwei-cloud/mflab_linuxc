@@ -136,8 +136,8 @@ void apply_param_items_by_scpi(const ParamItem *items, int count)
         return;
     }
 
-    /* Skip system parameters. They are not hardware configuration commands. */
-    for (int i = 20; i < count; ++i) {
+    /* Skip the first 13 preset entries and start hardware replay at ref_source. */
+    for (int i = 13; i < count; ++i) {
         const ParamItem *item = &items[i];
         char buffer[1024] = {0};
         int offset = snprintf(buffer, sizeof(buffer), "%s ", item->scpi_cmd);
