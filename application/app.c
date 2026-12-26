@@ -420,7 +420,7 @@ void init()
 
 	init_dma();
 
-	init_fan_speed(2500.0);
+	init_fan_speed(625.0);
 	init_param();
 	init_default_param();
 

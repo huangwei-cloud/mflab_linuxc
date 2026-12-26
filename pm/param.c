@@ -1005,10 +1005,11 @@ static int sync_signalout_xyr_scale(int channel, int first_run)
 			 *   0:X, 1:Y, 2:R
 			 *
 			 * For X/Y/R only:
-			 *   +/-0.5 V input range: make it 1:1 at +/-2 V output, so scale = user_scale * 0.5 / 2.
-			 *   +/-5 V input range: do not compensate; keep the original 5:2 output ratio.
+			 *   Scale by input full scale / output full scale for 1:1 voltage output.
+			 *   +/-0.5 V: 0.5 / 2 = 0.25; +/-5 V: 5 / 2 = 2.5.
+			 *   Output limits are applied separately.
 			 */
-			output_scale = (input_range == 0) ? (user_scale * 0.25) : user_scale;
+			output_scale = user_scale * ((input_range == 0) ? 0.25 : 2.5);
 		} else {
 			output_scale = user_scale;
 		}
@@ -1080,12 +1081,40 @@ static int sync_pll_ref_hysteresis(int channel, int first_run)
 	return 0;
 }
 
+static int sync_operation_matrix_dc_in(int channel, int first_run)
+{
+	ParamValue dc, input_range;
+	double full_scale, code;
+
+	(void)channel;
+	(void)first_run;
+
+	if(get_param_by_name(PARAM_CURRENT, "operation_matrix_dc_in", 0, &dc) != 0 ||
+	   get_param_by_name(PARAM_CURRENT, "si_vol_range_ch2", 1, &input_range) != 0) {
+		return -1;
+	}
+
+	/* IN2: 0 = +/-0.5 V, 1 = +/-5 V. Clamp before casting to signed 16-bit. */
+	full_scale = (input_range.value.i32 == 0) ? 0.5 : 5.0;
+	code = dc.value.d / full_scale * 32768.0;
+	if(isnan(code)) {
+		return -1;
+	}
+	if(code > INT16_MAX) {
+		code = INT16_MAX;
+	}else if(code < INT16_MIN) {
+		code = INT16_MIN;
+	}
+
+	return reg_write_by_name("operation_matrix_dc_in", (uint16_t)(int16_t)code);
+}
+
 static int sync_pid_r_setpoint(int ch, int first_run)
 {
 	ParamValue pv, last_value, last_source, last_demo, last_range;
 	MappingTable *cvmt = NULL;
 	PIDSource source;
-	int demo_source, input_range;
+	int demo_source = -1, input_range = 0;
 	double range, value;
 	int64_t setpoint;
 	int ret_l, ret_h, ret_on, ret_off;
@@ -1119,9 +1148,17 @@ static int sync_pid_r_setpoint(int ch, int first_run)
 		}
 		setpoint = (int64_t)(value / range * ((1ULL << 63) - 1));
 	}else {
-		/* Phase, PID and matrix outputs have no setpoint conversion yet. */
-		P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: unsupported source=0x%02x", ch, (unsigned)source);
-		return 0;
+		/* Temporary conversion for other sources: +/-1 V maps to signed full scale. */
+		if(!isfinite(value)) {
+			setpoint = 0;
+		}else if(value >= 1.0) {
+			setpoint = INT64_MAX;
+		}else if(value <= -1.0) {
+			setpoint = INT64_MIN;
+		}else {
+			setpoint = (int64_t)(value * 0x1p63);
+		}
+		range = 1.0;
 	}
 
 	/* A change on the unused input range must not rewrite this PID. */
@@ -1130,18 +1167,25 @@ static int sync_pid_r_setpoint(int ch, int first_run)
 		get_param_by_name(PARAM_LAST, param_name, 1, &last_value);
 		sprintf(param_name, "pid_source_ch%d", ch);
 		get_param_by_name(PARAM_LAST, param_name, 1, &last_source);
-		get_param_by_name(PARAM_LAST, "demo_source_ch1", 1, &last_demo);
-		sprintf(param_name, "si_vol_range_ch%d", demo_source + 1);
-		get_param_by_name(PARAM_LAST, param_name, 1, &last_range);
+		if(demo_source >= 0) {
+			get_param_by_name(PARAM_LAST, "demo_source_ch1", 1, &last_demo);
+			sprintf(param_name, "si_vol_range_ch%d", demo_source + 1);
+			get_param_by_name(PARAM_LAST, param_name, 1, &last_range);
+		}
 		if(value == last_value.value.d && source == (PIDSource)last_source.value.d &&
-			demo_source == (int)last_demo.value.d && input_range == last_range.value.i32) {
+			(demo_source < 0 || (demo_source == (int)last_demo.value.d && input_range == last_range.value.i32))) {
 			P_LOG_DEBUG("[PID_SETPOINT] skip ch%d: target and active dependencies unchanged", ch);
 			return 0;
 		}
 	}
 
-	P_LOG_DEBUG("[PID_SETPOINT] convert: ch=%d, input=IN%d, range_index=%d, range=%.12g V, target=%.12g V, code=%" PRId64 " (0x%016" PRIx64 ")",
-		ch, demo_source + 1, input_range, range, value, setpoint, (uint64_t)setpoint);
+	if(demo_source >= 0) {
+		P_LOG_DEBUG("[PID_SETPOINT] convert: ch=%d, input=IN%d, range_index=%d, range=%.12g V, target=%.12g V, code=%" PRId64 " (0x%016" PRIx64 ")",
+			ch, demo_source + 1, input_range, range, value, setpoint, (uint64_t)setpoint);
+	}else {
+		P_LOG_DEBUG("[PID_SETPOINT] fallback: ch=%d, source=0x%02x, target=%.12g V, code=0x%016" PRIx64,
+			ch, (unsigned)source, value, (uint64_t)setpoint);
+	}
 	sprintf(reg_name, "pid%d_set_point_l", ch);
 	ret_l = reg_write_by_name(reg_name, (uint32_t)setpoint);
 	sprintf(reg_name, "pid%d_set_point_h", ch);
@@ -1179,6 +1223,16 @@ static const param_dep_chain_t g_param_dep_chains[] = {
 			{ "si_vol_range_ch2", 1 },
 			{ "ref_hys_high",     0 },
 			{ "ref_hys_low",      0 },
+			{ NULL, 0 },
+		},
+		0,
+	},
+	{
+		"operation_matrix_dc_in",
+		sync_operation_matrix_dc_in,
+		{
+			{ "operation_matrix_dc_in", 0 },
+			{ "si_vol_range_ch2",      1 },
 			{ NULL, 0 },
 		},
 		0,

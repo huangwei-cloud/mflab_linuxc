@@ -31,7 +31,7 @@
 
 #define MIN(a, b) ((a) > (b) ? (b) : (a))
 
-//#define DATATASK_DEBUG
+#define DATATASK_DEBUG
 
 #ifdef DATATASK_DEBUG
 //#define datatask_printf(fmt, ...) printf(fmt "\n", ##__VA_ARGS__)
@@ -445,15 +445,18 @@ double load_double(const void *p, int channel)
 		break;
 	case SCOPE_SOURCE_DEMODQ:
 		v = temp / 32768.0 * 180.0; break; // ±180°
-	case SCOPE_SOURCE_PIDUT1:
-	case SCOPE_SOURCE_PIDUT2:
 	case SCOPE_SOURCE_PIDUT3:
 	case SCOPE_SOURCE_PIDUT4:
-	case SCOPE_SOURCE_PIDERROR1:
-	case SCOPE_SOURCE_PIDERROR2:
 	case SCOPE_SOURCE_PIDERROR3:
 	case SCOPE_SOURCE_PIDERROR4:
-		/* PID outputs use the range of DEMOD1's selected input, not the output range. */
+		/* PID3/4 probes use a fixed +/-1 V display scale, independent of input range. */
+		v = temp / 32768.0 * 1.0;
+		break;
+	case SCOPE_SOURCE_PIDUT1:
+	case SCOPE_SOURCE_PIDUT2:
+	case SCOPE_SOURCE_PIDERROR1:
+	case SCOPE_SOURCE_PIDERROR2:
+		/* PID1/2 probes use the range of DEMOD1's selected input. */
 		if(glp->g_demod_param[0].source == DEMO_INPUT_CH1) {
 			v = temp / 32768.0 * cvmt->voltage1[glp->g_siginput_config[0].range - 1].range;
 			//P_LOG_DEBUG("SCOPE_SOURCE_REFOSC: temp=0x%04x, value=%f\r\n", (uint16_t)temp, v);

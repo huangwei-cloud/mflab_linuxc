@@ -1366,10 +1366,16 @@ static scpi_result_t scpi_set_so_source1(scpi_t *context)
 		return SCPI_RES_ERR;
 	}
 
-	/* UI option is zero-based. Register 0x00-0x02 are not used by the UI,
-	 * so host value 0 maps to 0x03:X, 1 maps to 0x04:Y, and so on.
+	/* Host options start at 0. FPGA source codes start at 0x03:
+	 * 0x03-0x06: X, Y, R, phase; 0x07-0x0A: PID0-PID3.
+	 * 0x0B: AM/FM; 0x0C: constant; 0x0D: AWG.
+	 * 0x0E-0x11: PID0-PID3 mixer outputs (host options 11-14).
 	 */
-	reg_value = (uint32_t)value + 3;
+	if (!(value >= 0 && value <= 14) || value != (uint32_t)value) {
+		SCPI_ErrorPush(context, SCPI_ERROR_ILLEGAL_PARAMETER_VALUE);
+		return SCPI_RES_ERR;
+	}
+	reg_value = (uint32_t)value + 0x03;
 	if ((int32_t)channel == CH1) {
 		reg_write_by_name("signalout1_source1", reg_value);
 	} else if ((int32_t)channel == CH2) {
@@ -3687,7 +3693,7 @@ static scpi_result_t zwdx_set_operation_matrix_dc_in(scpi_t *context)
 		return SCPI_RES_ERR;
 	}
 
-	/* TODO: Convert volts to a 16-bit FPGA code before writing operation_matrix_dc_in. */
+	/* The parameter sync thread applies the IN2 range before writing the FPGA. */
 	set_param_by_name(PARAM_CURRENT, "operation_matrix_dc_in", 0, (ParamValue){.type = PARAM_DOUBLE, .value.d = voltage});
 	return SCPI_RES_OK;
 }
